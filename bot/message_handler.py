@@ -4,10 +4,10 @@ MessageHandler - Обработчик сообщений для Telegram бот�
 Этот класс отвечает за:
 - Пересылку сообщений от пользователей в канал
 - Обработку различных типов контента (текст, фото, видео, документы, аудио, голосовые)
-- Логирование ответов в канале (без пересылки пользователям, так как нет базы данных)
+- Сохранение маппинга сообщений в CSV для пересылки ответов пользователям
 
 Автор: Николай Почернин/Коля П
-Версия: 2.0 (без базы данных)
+Версия: 2.1 (с CSV хранилищем)
 """
 
 import logging
@@ -24,24 +24,27 @@ class MessageHandler:
     
     Обрабатывает входящие сообщения от пользователей и пересылает их в указанный канал.
     Поддерживает все основные типы контента Telegram.
+    Использует CSV хранилище для отслеживания соответствий сообщений.
     """
     
-    def __init__(self, bot: Bot, channel_id: str):
+    def __init__(self, bot: Bot, channel_id: str, storage):
         """
         Инициализация обработчика сообщений
         
         Args:
             bot: Экземпляр бота для отправки сообщений
             channel_id: ID или username канала для пересылки сообщений
+            storage: Хранилище для маппинга сообщений (CSV)
         """
         self.bot = bot
         self.channel_id = channel_id
+        self.storage = storage
     
     async def handle_user_message(self, message: Message):
         """
         Обработка сообщения от пользователя
         
-        Пересылает сообщение в канал и отправляет пользователю подтверждение.
+        Пересылает сообщение в канал, сохраняет маппинг и отправляет пользователю подтверждение.
         Поддерживает все типы контента: текст, фото, видео, документы, аудио, голосовые.
         
         Args:
@@ -52,6 +55,14 @@ class MessageHandler:
             channel_message = await self._forward_to_channel(message)
             
             if channel_message:
+                # Сохраняем маппинг сообщения
+                await self.storage.save_message_mapping(
+                    user_id=message.from_user.id,
+                    user_message_id=message.message_id,
+                    channel_message_id=channel_message.message_id,
+                    user_name=message.from_user.first_name
+                )
+                
                 # Сообщение успешно переслано
                 await message.answer("Ваше сообщение отправлено в канал!")
                 logger.info(f"Сообщение от пользователя {message.from_user.id} переслано в канал")
@@ -83,12 +94,12 @@ class MessageHandler:
             if content_type == ContentType.TEXT:
                 return await self.bot.send_message(
                     chat_id=self.channel_id,
-                    text=f"👤 Сообщение от пользователя {message.from_user.first_name}:\n\n{message.text}"
+                    text=f"Сообщение от пользователя {message.from_user.first_name}:\n\n{message.text}"
                 )
             
             # Обработка фотографий
             elif content_type == ContentType.PHOTO:
-                caption = f"👤 Фото от пользователя {message.from_user.first_name}"
+                caption = f"Фото от пользователя {message.from_user.first_name}"
                 if message.caption:
                     caption += f"\n\n{message.caption}"
                 
@@ -100,7 +111,7 @@ class MessageHandler:
             
             # Обработка видео
             elif content_type == ContentType.VIDEO:
-                caption = f"👤 Видео от пользователя {message.from_user.first_name}"
+                caption = f"Видео от пользователя {message.from_user.first_name}"
                 if message.caption:
                     caption += f"\n\n{message.caption}"
                 
@@ -112,7 +123,7 @@ class MessageHandler:
             
             # Обработка документов
             elif content_type == ContentType.DOCUMENT:
-                caption = f"👤 Документ от пользователя {message.from_user.first_name}"
+                caption = f"Документ от пользователя {message.from_user.first_name}"
                 if message.caption:
                     caption += f"\n\n{message.caption}"
                 
@@ -127,12 +138,12 @@ class MessageHandler:
                 return await self.bot.send_voice(
                     chat_id=self.channel_id,
                     voice=message.voice.file_id,
-                    caption=f"👤 Голосовое сообщение от пользователя {message.from_user.first_name}"
+                    caption=f"Голосовое сообщение от пользователя {message.from_user.first_name}"
                 )
             
             # Обработка аудио файлов
             elif content_type == ContentType.AUDIO:
-                caption = f"👤 Аудио от пользователя {message.from_user.first_name}"
+                caption = f"Аудио от пользователя {message.from_user.first_name}"
                 if message.caption:
                     caption += f"\n\n{message.caption}"
                 
@@ -146,7 +157,7 @@ class MessageHandler:
             else:
                 return await self.bot.send_message(
                     chat_id=self.channel_id,
-                    text=f"👤 Неподдерживаемый тип контента от пользователя {message.from_user.first_name}"
+                    text=f"Неподдерживаемый тип контента от пользователя {message.from_user.first_name}"
                 )
                 
         except Exception as e:
@@ -157,8 +168,8 @@ class MessageHandler:
         """
         Обработка ответа в канале
         
-        ВНИМАНИЕ: Без базы данных мы не можем определить, какому пользователю
-        пересылать ответ из канала. Поэтому функция только логирует получение ответа.
+        Определяет, какому пользователю принадлежит исходное сообщение,
+        и пересылает ответ из канала этому пользователю.
         
         Args:
             message: Ответ в канале
@@ -168,9 +179,99 @@ class MessageHandler:
                 # Если это не ответ на другое сообщение, игнорируем
                 return
             
-            # Без базы данных мы не можем определить, какому пользователю пересылать ответ
-            # Поэтому просто логируем получение ответа
-            logger.info(f"Получен ответ в канале на сообщение {message.reply_to_message.message_id}")
+            replied_message_id = message.reply_to_message.message_id
+            
+            # Получаем информацию о пользователе из CSV хранилища
+            user_id = await self.storage.get_user_by_channel_message(replied_message_id)
+            
+            if not user_id:
+                logger.warning(f"Не найден пользователь для сообщения {replied_message_id}")
+                return
+            
+            # Пересылаем ответ пользователю
+            await self._forward_reply_to_user(message, user_id)
+            
+            logger.info(f"Ответ из канала переслан пользователю {user_id}")
             
         except Exception as e:
             logger.error(f"Ошибка при обработке ответа из канала: {e}")
+    
+    async def _forward_reply_to_user(self, message: Message, user_id: int):
+        """
+        Пересылка ответа из канала пользователю
+        
+        Обрабатывает различные типы контента и пересылает их пользователю
+        с пометкой, что это ответ из канала.
+        
+        Args:
+            message: Ответ из канала
+            user_id: ID пользователя для пересылки
+        """
+        try:
+            content_type = message.content_type
+            
+            if content_type == ContentType.TEXT:
+                await self.bot.send_message(
+                    chat_id=user_id,
+                    text=f"Ответ из канала:\n\n{message.text}"
+                )
+            
+            elif content_type == ContentType.PHOTO:
+                caption = "Ответ из канала"
+                if message.caption:
+                    caption += f"\n\n{message.caption}"
+                
+                await self.bot.send_photo(
+                    chat_id=user_id,
+                    photo=message.photo[-1].file_id,
+                    caption=caption
+                )
+            
+            elif content_type == ContentType.VIDEO:
+                caption = "Ответ из канала"
+                if message.caption:
+                    caption += f"\n\n{message.caption}"
+                
+                await self.bot.send_video(
+                    chat_id=user_id,
+                    video=message.video.file_id,
+                    caption=caption
+                )
+            
+            elif content_type == ContentType.DOCUMENT:
+                caption = "Ответ из канала"
+                if message.caption:
+                    caption += f"\n\n{message.caption}"
+                
+                await self.bot.send_document(
+                    chat_id=user_id,
+                    document=message.document.file_id,
+                    caption=caption
+                )
+            
+            elif content_type == ContentType.VOICE:
+                await self.bot.send_voice(
+                    chat_id=user_id,
+                    voice=message.voice.file_id,
+                    caption="Ответ из канала"
+                )
+            
+            elif content_type == ContentType.AUDIO:
+                caption = "Ответ из канала"
+                if message.caption:
+                    caption += f"\n\n{message.caption}"
+                
+                await self.bot.send_audio(
+                    chat_id=user_id,
+                    audio=message.audio.file_id,
+                    caption=caption
+                )
+            
+            else:
+                await self.bot.send_message(
+                    chat_id=user_id,
+                    text="Получен ответ из канала (неподдерживаемый тип контента)"
+                )
+                
+        except Exception as e:
+            logger.error(f"Ошибка при пересылке ответа пользователю {user_id}: {e}")

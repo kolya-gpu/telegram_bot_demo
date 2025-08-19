@@ -1,15 +1,15 @@
-# Environment variables
+# Telegram Bot Demo - .gitignore
+
+# CSV данные
+*.csv
+message_mapping.csv
+
+# Переменные окружения
 .env
 .env.local
 .env.production
 
-# SSL certificates
-nginx/ssl/
-*.pem
-*.key
-*.crt
-
-# Logs
+# Логи
 logs/
 *.log
 
@@ -36,10 +36,12 @@ wheels/
 *.egg
 MANIFEST
 
-# Virtual environments
+# Виртуальные окружения
 venv/
 env/
 ENV/
+env.bak/
+venv.bak/
 
 # IDE
 .vscode/
@@ -48,13 +50,18 @@ ENV/
 *.swo
 *~
 
-# OS
+# Временные файлы
+*.tmp
+*.temp
 .DS_Store
 Thumbs.db
 
+# SSL сертификаты (для безопасности)
+nginx/ssl/
+*.pem
+*.key
+*.crt
+
 # Docker
 .dockerignore
-
-# Database
-*.sqlite
-*.db
+docker-compose.override.yml

@@ -7,29 +7,11 @@ services:
       - BOT_TOKEN=${BOT_TOKEN}
       - WEBHOOK_URL=${WEBHOOK_URL}
       - CHANNEL_ID=${CHANNEL_ID}
-      - DATABASE_URL=postgresql://bot_user:bot_password@postgres:5432/telegram_bot
-    depends_on:
-      - postgres
     networks:
       - bot_network
     volumes:
       - ./logs:/app/logs
-
-  postgres:
-    image: postgres:15-alpine
-    container_name: telegram_bot_postgres
-    restart: unless-stopped
-    environment:
-      - POSTGRES_DB=telegram_bot
-      - POSTGRES_USER=bot_user
-      - POSTGRES_PASSWORD=bot_password
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
-    networks:
-      - bot_network
-    ports:
-      - "5432:5432"
+      - ./bot:/app/csv_data
 
   nginx:
     image: nginx:alpine
@@ -46,9 +28,6 @@ services:
       - bot
     networks:
       - bot_network
-
-volumes:
-  postgres_data:
 
 networks:
   bot_network:

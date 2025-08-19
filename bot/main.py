@@ -6,9 +6,10 @@ Telegram Bot - Пересылка сообщений в канал
 - Обрабатывает входящие сообщения
 - Пересылает сообщения пользователей в указанный канал
 - Запускает HTTP-сервер для webhook
+- Использует CSV для хранения данных о сообщениях
 
 Автор: Николай Почернин/Коля П
-Версия: 2.0 (без базы данных)
+Версия: 2.1 (с CSV хранилищем)
 """
 
 import asyncio
@@ -22,6 +23,7 @@ from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_applicati
 from aiohttp import web
 from dotenv import load_dotenv
 from message_handler import MessageHandler
+from csv_storage import CSVMessageStore
 
 # Загружаем переменные окружения из .env файла
 load_dotenv()
@@ -43,8 +45,11 @@ if not all([BOT_TOKEN, WEBHOOK_URL, CHANNEL_ID]):
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
-# Создаем обработчик сообщений (без базы данных)
-message_handler = MessageHandler(bot, CHANNEL_ID)
+# Создаем CSV хранилище для сообщений
+csv_storage = CSVMessageStore("message_mapping.csv")
+
+# Создаем обработчик сообщений с CSV хранилищем
+message_handler = MessageHandler(bot, CHANNEL_ID, csv_storage)
 
 
 @dp.message(Command("start"))
@@ -67,7 +72,7 @@ async def handle_message(message: Message):
     
     Разделяет обработку по типу чата:
     - private: сообщения от пользователей -> пересылаем в канал
-    - channel: ответы в канале -> логируем (без пересылки пользователю)
+    - channel: ответы в канале -> пересылаем пользователям (с помощью CSV)
     - другие типы: игнорируем
     """
     try:
@@ -75,7 +80,7 @@ async def handle_message(message: Message):
             # Сообщение от пользователя - пересылаем в канал
             await message_handler.handle_user_message(message)
         elif message.chat.type == "channel":
-            # Ответ в канале - логируем (без базы данных не можем переслать пользователю)
+            # Ответ в канале - пересылаем пользователю с помощью CSV
             await message_handler.handle_channel_reply(message)
         else:
             # Игнорируем сообщения из групп и супергрупп
@@ -91,10 +96,15 @@ async def on_startup(app):
     """
     Функция, выполняемая при запуске приложения
     
+    - Инициализирует CSV хранилище
     - Инициализирует webhook для получения обновлений от Telegram
     - Устанавливает URL для webhook
     """
     logger.info("Бот запускается...")
+    
+    # Инициализируем CSV хранилище
+    await csv_storage.init()
+    logger.info("CSV хранилище инициализировано")
     
     # Устанавливаем webhook для получения обновлений от Telegram
     await bot.set_webhook(
@@ -104,14 +114,19 @@ async def on_startup(app):
     logger.info(f"Webhook установлен: {WEBHOOK_URL}")
 
 
-async def on_shutdown():
+async def on_shutdown(_):
     """
     Функция, выполняемая при остановке приложения
     
+    - Закрывает CSV хранилище
     - Удаляет webhook
     - Закрывает сессию бота
     """
     logger.info("Бот останавливается...")
+    
+    # Закрываем CSV хранилище
+    await csv_storage.close()
+    logger.info("CSV хранилище закрыто")
     
     # Удаляем webhook
     await bot.delete_webhook()
