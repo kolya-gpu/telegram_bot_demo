@@ -18,7 +18,7 @@ graph TB
         U3 --> M3
     end
     
-    subgraph "NGINX (Reverse Proxy)"
+    subgraph "NGINX (Reverse Proxy) — webhook режим"
         SSL[SSL Certificates<br/>cert.pem + key.pem]
         PROXY[HTTPS → HTTP<br/>Port 8000]
     end
@@ -48,6 +48,9 @@ graph TB
     
     SSL --> PROXY
     PROXY --> MAIN
+
+    %% Альтернатива: long polling (без Nginx)
+    T -. polling .-> MAIN
     
     CSV --> FILE
     FILE --> STRUCT
