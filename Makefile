@@ -22,6 +22,10 @@ up:
 	@echo "$(GREEN)Запуск сервисов...$(NC)"
 	docker-compose -f $(COMPOSE_FILE) up -d
 
+up-bot:
+	@echo "$(GREEN)Запуск только бота (polling)...$(NC)"
+	docker-compose -f $(COMPOSE_FILE) up -d $(BOT_SERVICE)
+
 down:
 	@echo "$(YELLOW)Остановка сервисов...$(NC)"
 	docker-compose -f $(COMPOSE_FILE) down
