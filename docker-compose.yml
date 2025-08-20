@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     environment:
       - BOT_TOKEN=${BOT_TOKEN}
+      - USE_WEBHOOK=${USE_WEBHOOK}
       - WEBHOOK_URL=${WEBHOOK_URL}
       - CHANNEL_ID=${CHANNEL_ID}
     networks:
