@@ -36,10 +36,15 @@ logger = logging.getLogger(__name__)
 BOT_TOKEN = os.getenv("BOT_TOKEN")        # Токен бота от @BotFather
 WEBHOOK_URL = os.getenv("WEBHOOK_URL")    # URL для webhook (должен быть HTTPS)
 CHANNEL_ID = os.getenv("CHANNEL_ID")      # ID или username канала для пересылки
+USE_WEBHOOK = os.getenv("USE_WEBHOOK", "true").lower() == "true"  # Режим работы: webhook или long polling
 
 # Проверяем, что все обязательные переменные установлены
-if not all([BOT_TOKEN, WEBHOOK_URL, CHANNEL_ID]):
-    raise ValueError("Не все обязательные переменные окружения установлены")
+if not all([BOT_TOKEN, CHANNEL_ID]):
+    raise ValueError("Не все обязательные переменные окружения установлены (нужны BOT_TOKEN и CHANNEL_ID)")
+
+# Для режима webhook обязателен WEBHOOK_URL
+if USE_WEBHOOK and not WEBHOOK_URL:
+    raise ValueError("WEBHOOK_URL обязателен при USE_WEBHOOK=true")
 
 # Инициализация бота и диспетчера
 bot = Bot(token=BOT_TOKEN)
@@ -106,12 +111,13 @@ async def on_startup(app):
     await csv_storage.init()
     logger.info("CSV хранилище инициализировано")
     
-    # Устанавливаем webhook для получения обновлений от Telegram
-    await bot.set_webhook(
-        url=WEBHOOK_URL,
-        drop_pending_updates=True  # Игнорируем старые обновления
-    )
-    logger.info(f"Webhook установлен: {WEBHOOK_URL}")
+    if USE_WEBHOOK:
+        # Устанавливаем webhook для получения обновлений от Telegram
+        await bot.set_webhook(
+            url=WEBHOOK_URL,
+            drop_pending_updates=True  # Игнорируем старые обновления
+        )
+        logger.info(f"Webhook установлен: {WEBHOOK_URL}")
 
 
 async def on_shutdown(_):
@@ -128,10 +134,26 @@ async def on_shutdown(_):
     await csv_storage.close()
     logger.info("CSV хранилище закрыто")
     
-    # Удаляем webhook
-    await bot.delete_webhook()
+    if USE_WEBHOOK:
+        # Удаляем webhook
+        await bot.delete_webhook()
     # Закрываем сессию бота
     await bot.session.close()
+
+
+async def run_polling():
+    """
+    Запускает бота в режиме long polling без вебхука
+    """
+    logger.info("Запуск в режиме long polling...")
+    await csv_storage.init()
+    try:
+        # На всякий случай удаляем вебхук, чтобы переключиться на polling
+        await bot.delete_webhook(drop_pending_updates=True)
+        await dp.start_polling(bot)
+    finally:
+        await csv_storage.close()
+        await bot.session.close()
 
 
 def main():
@@ -140,27 +162,30 @@ def main():
     
     Создает HTTP-сервер с webhook-обработчиком для Telegram API
     """
-    # Создаем веб-приложение
-    app = web.Application()
-    
-    # Создаем обработчик webhook для Telegram
-    webhook_handler = SimpleRequestHandler(
-        dispatcher=dp,
-        bot=bot
-    )
-    # Регистрируем webhook на пути /webhook
-    webhook_handler.register(app, path="/webhook")
-    
-    # Добавляем обработчики запуска и остановки
-    app.on_startup.append(on_startup)
-    app.on_shutdown.append(on_shutdown)
+    if USE_WEBHOOK:
+        # Создаем веб-приложение
+        app = web.Application()
+        
+        # Создаем обработчик webhook для Telegram
+        webhook_handler = SimpleRequestHandler(
+            dispatcher=dp,
+            bot=bot
+        )
+        # Регистрируем webhook на пути /webhook
+        webhook_handler.register(app, path="/webhook")
+        
+        # Добавляем обработчики запуска и остановки
+        app.on_startup.append(on_startup)
+        app.on_shutdown.append(on_shutdown)
 
-    # Запускаем HTTP-сервер
-    web.run_app(
-        app,
-        host="0.0.0.0",  # Слушаем на всех интерфейсах
-        port=8000         # Порт для webhook
-    )
+        # Запускаем HTTP-сервер
+        web.run_app(
+            app,
+            host="0.0.0.0",  # Слушаем на всех интерфейсах
+            port=8000         # Порт для webhook
+        )
+    else:
+        asyncio.run(run_polling())
 
 
 if __name__ == "__main__":
