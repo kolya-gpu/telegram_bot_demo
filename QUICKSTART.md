@@ -5,7 +5,7 @@
 1. **Docker и Docker Compose** - установлены и работают
 2. **Telegram Bot Token** - получить у @BotFather
 3. **Канал в Telegram** - создать или использовать существующий
-4. **Домен с SSL** - для webhook (можно использовать ngrok для тестирования)
+4. **Домен с SSL** - для webhook (можно использовать ngrok для тестирования). Либо используйте режим long polling без домена.
 
 ## ⚡ Быстрый запуск
 
@@ -26,11 +26,18 @@ cp env.example .env
 Copy-Item env.example .env
 ```
 
-Отредактируйте `.env` файл:
+Отредактируйте `.env` файл (выберите один из режимов работы):
 ```env
+# Вариант A: Webhook (требуется домен и SSL)
+USE_WEBHOOK=true
 BOT_TOKEN=1234567890:ABCdefGHIjklMNOpqrsTUVwxyz
 WEBHOOK_URL=https://your-domain.com/webhook
 CHANNEL_ID=@your_channel_username
+
+# Вариант B: Long polling (без домена/SSL)
+# USE_WEBHOOK=false
+# BOT_TOKEN=1234567890:ABCdefGHIjklMNOpqrsTUVwxyz
+# CHANNEL_ID=@your_channel_username
 ```
 
 ### 3. Генерация SSL сертификатов (для тестирования)
@@ -45,18 +52,17 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 .\scripts\generate-ssl.ps1
 ```
 
-### 4. Запуск сервисов
+### 4. Запуск сервисов (выберите режим)
 
 ```bash
-# Linux/Mac
-chmod +x scripts/setup.sh
-./scripts/setup.sh
+# Режим webhook (Nginx + HTTPS)
+docker-compose up -d --build
 
-# Windows PowerShell
-.\scripts\setup.ps1
+# Режим long polling (только бот)
+docker-compose up -d --build bot
 ```
 
-## 🔧 Ручной запуск
+## 🔧 Ручной запуск (webhook)
 
 Если скрипты не работают:
 
@@ -95,7 +101,7 @@ docker-compose ps
 docker-compose logs bot
 ```
 
-### Проблемы с SSL
+### Проблемы с SSL (только для webhook)
 ```bash
 docker-compose logs nginx
 ```
