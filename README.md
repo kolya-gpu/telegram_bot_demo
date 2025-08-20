@@ -1,13 +1,13 @@
 # Telegram Bot - Пересылка сообщений (с CSV хранилищем)
 
-Telegram-бот на Python (aiogram) для перенаправления сообщений от пользователей в канал. Бот работает через webhook и разворачивается в Docker-окружении. **Версия 2.1** - с CSV хранилищем для отслеживания сообщений.
+Telegram-бот на Python (aiogram) для перенаправления сообщений от пользователей в канал. Поддерживает два режима приёма обновлений: webhook (через Nginx + HTTPS) и long polling (без домена и SSL). **Версия 2.1** - с CSV хранилищем для отслеживания сообщений.
 
 ## 🚀 Основной функционал
 
 - ✅ Приём сообщений от пользователя (текст, фото, видео, документы, аудио, голосовые)
 - ✅ Пересылка сообщений в указанный канал
 - ✅ Поддержка всех типов контента Telegram
-- ✅ Webhook для получения обновлений
+- ✅ Webhook или Long polling для получения обновлений
 - ✅ Логирование всех операций
 
 ## ✅ Возможности текущей версии
@@ -22,8 +22,8 @@ Telegram-бот на Python (aiogram) для перенаправления со
 
 ## 🏗️ Архитектура
 
-- **Сервис bot** (Python 3.11 + aiogram) — принимает webhook-запросы от Telegram API
-- **Nginx** — принимает HTTPS, проксирует на бота
+- **Сервис bot** (Python 3.11 + aiogram) — принимает обновления (webhook или polling)
+- **Nginx** — только для режима webhook: принимает HTTPS, проксирует на бота
 - **Docker Compose** — для локального запуска и тестов
 
 ## 📋 Требования
@@ -50,16 +50,22 @@ cd telegram_bot_demo
 cp env.example .env
 ```
 
-Отредактируйте `.env` файл:
+Отредактируйте `.env` файл (выберите режим):
 
 ```env
-# Telegram Bot Configuration
+# Webhook
+USE_WEBHOOK=true
 BOT_TOKEN=1234567890:ABCdefGHIjklMNOpqrsTUVwxyz
 WEBHOOK_URL=https://your-domain.com/webhook
 CHANNEL_ID=@your_channel_username
+
+# Long polling
+# USE_WEBHOOK=false
+# BOT_TOKEN=1234567890:ABCdefGHIjklMNOpqrsTUVwxyz
+# CHANNEL_ID=@your_channel_username
 ```
 
-### 3. Настройка SSL-сертификатов
+### 3. Настройка SSL-сертификатов (только для webhook)
 
 Создайте папку `nginx/ssl/` и поместите туда ваши SSL-сертификаты:
 
@@ -68,10 +74,14 @@ mkdir -p nginx/ssl
 # Скопируйте cert.pem и key.pem в nginx/ssl/
 ```
 
-### 4. Запуск сервисов
+### 4. Запуск сервисов (выберите режим)
 
 ```bash
+# Webhook: Nginx + бот
 docker-compose up -d
+
+# Long polling: только бот
+docker-compose up -d bot
 ```
 
 ### 5. Проверка работы
@@ -83,8 +93,11 @@ docker-compose ps
 # Просмотр логов бота
 docker-compose logs bot
 
-# Проверка доступности webhook
+# Webhook: проверка
 curl -k https://your-domain.com/health
+
+# Long polling: смотрите логи бота
+docker-compose logs -f bot
 ```
 
 ## 🔧 Конфигурация
@@ -94,7 +107,8 @@ curl -k https://your-domain.com/health
 | Переменная | Описание | Пример |
 |------------|----------|---------|
 | `BOT_TOKEN` | Токен бота от @BotFather | `1234567890:ABCdefGHIjklMNOpqrsTUVwxyz` |
-| `WEBHOOK_URL` | URL для webhook | `https://your-domain.com/webhook` |
+| `USE_WEBHOOK` | Вкл/выкл webhook. Если false — используется long polling | `true`/`false` |
+| `WEBHOOK_URL` | URL для webhook (только при USE_WEBHOOK=true) | `https://your-domain.com/webhook` |
 | `CHANNEL_ID` | ID или username канала | `@your_channel` или `-1001234567890` |
 
 ## 📱 Использование
@@ -176,8 +190,12 @@ docker-compose up -d --build
 
 ## 📚 API Endpoints
 
-- `POST /webhook` - webhook для Telegram API
-- `GET /health` - проверка статуса сервиса
+В режиме webhook:
+- `POST /webhook` — вход для Telegram API
+- `GET /health` — проверка статуса через Nginx
+
+В режиме long polling:
+- HTTP эндпоинты не поднимаются; обмен идёт через polling.
 
 ## 📊 CSV хранилище
 
